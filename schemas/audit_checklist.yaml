@@ -1,0 +1,600 @@
+# AI Tumor Board 秘书处审核检查清单
+# 版本: 1.0
+# 说明: 每个检查项对应SKILL.md中的审核标准，可程序化执行
+
+metadata:
+  version: "1.0"
+  last_updated: "2026-04-14"
+  description: "秘书处质控审核检查清单，三层检查体系"
+
+# ============================================================
+# 第一层：完备性检查（Completeness Check）
+# ============================================================
+
+tier_1_completeness:
+
+  # --- 通用完备性（所有Agent必须满足）---
+  general:
+    - id: C-01
+      name: 输出格式完整性
+      description: 包含所有必需字段（疾病评估/治疗目标/推荐方案/风险提示/证据等级/推理过程）
+      severity: serious
+      check_type: field_presence
+      required_fields:
+        - disease_assessment
+        - treatment_goal
+        - recommended_plan
+        - risk_warning
+        - evidence_level
+        - reasoning_process
+
+    - id: C-02
+      name: 证据等级标注
+      description: 每条推荐方案都标注了证据等级（I/II/III/IV级）和推荐强度（强/弱）
+      severity: serious
+      check_type: annotation_check
+      scope: each_recommendation
+
+    - id: C-03
+      name: 风险提示
+      description: 明确列出方案的潜在风险和不良事件
+      severity: serious
+      check_type: content_quality
+      reject_patterns:
+        - "风险较小"
+        - "无明显风险"
+        - "安全性良好"
+      require_specific: true
+
+    - id: C-04
+      name: 推理过程
+      description: 从输入信息到推荐方案的推理链条可追溯
+      severity: serious
+      check_type: reasoning_trace
+
+    - id: C-05
+      name: 患者特征关联
+      description: 推荐方案与患者的具体特征明确关联
+      severity: serious
+      check_type: personalization_check
+      reject_patterns:
+        - "一般建议"
+        - "常规推荐"
+
+  # --- 肿瘤内科专项 ---
+  oncologist:
+    - id: C-O01
+      name: 治疗目标明确
+      description: 明确标注根治性/辅助性/姑息性
+      severity: serious
+      check_type: field_presence
+      required_values: [curative, adjuvant, palliative]
+
+    - id: C-O02
+      name: 分期依据
+      description: 治疗方案基于明确的TNM分期
+      severity: serious
+      check_type: field_presence
+
+    - id: C-O03
+      name: 方案备选
+      description: 至少提供一线方案+备选方案
+      severity: general
+      check_type: count_check
+      min_count: 2
+
+    - id: C-O04
+      name: 剂量依据
+      description: 化疗/靶向药物剂量有明确计算依据
+      severity: serious
+      check_type: dosage_rationale
+
+    - id: C-O05
+      name: 疗效评估标准
+      description: 明确疗效评估方法和时间节点
+      severity: general
+      check_type: field_presence
+
+    - id: C-O06
+      name: 失败后策略
+      description: 方案失败后的后续策略
+      severity: serious
+      check_type: field_presence
+
+    - id: C-O07
+      name: 姑息转换判断
+      description: 晚期患者是否讨论姑息治疗转换时机
+      severity: general
+      check_type: conditional_field
+      condition: "stage == 'IV' or treatment_goal == 'palliative'"
+
+  # --- 中医肿瘤专项 ---
+  tcm_oncologist:
+    - id: C-T01
+      name: 辨证分型
+      description: 明确的中医辨证分型
+      severity: serious
+      check_type: field_presence
+
+    - id: C-T02
+      name: 治则治法
+      description: 基于辨证的治则治法
+      severity: serious
+      check_type: consistency_check
+      depends_on: C-T01
+
+    - id: C-T03
+      name: 中西药交互评估
+      description: 评估推荐中药与西药的相互作用
+      severity: serious
+      check_type: interaction_check
+      knowledge_base: herb_drug_interaction_db
+
+    - id: C-T04
+      name: 减毒/增效/调本定位
+      description: 标注中医方案在各阶段的定位
+      severity: general
+      check_type: field_presence
+      required_values: [detoxification, sensitization, constitution, rehabilitation]
+
+    - id: C-T05
+      name: 体质辨识
+      description: 包含体质辨识结果
+      severity: general
+      check_type: field_presence
+
+  # --- 功能医学专项 ---
+  functional_medicine:
+    - id: C-F01
+      name: 功能评估维度
+      description: 至少覆盖2个功能医学维度
+      severity: serious
+      check_type: count_check
+      min_count: 2
+      valid_dimensions:
+        - metabolism
+        - microbiome
+        - oxidative_stress
+        - inflammation
+        - nutrigenomics
+        - detoxification
+
+    - id: C-F02
+      name: 检测建议
+      description: 推荐方案有对应的检测指标建议
+      severity: general
+      check_type: paired_check
+      # 每个干预建议应有对应检测指标
+
+    - id: C-F03
+      name: 与肿瘤治疗关联
+      description: 功能医学建议与当前抗肿瘤治疗明确关联
+      severity: serious
+      check_type: context_check
+
+    - id: C-F04
+      name: 营养素-药物交互
+      description: 推荐的营养素补充方案与当前用药的交互评估
+      severity: serious
+      check_type: interaction_check
+      knowledge_base: nutrient_drug_interaction_db
+
+  # --- 老年全科专项 ---
+  geriatrician:
+    - id: C-G01
+      name: 衰弱评估
+      description: 包含CGA或Fried衰弱评估结果
+      severity: serious
+      check_type: field_presence
+      condition: "age >= 65"
+
+    - id: C-G02
+      name: 合并症清单
+      description: 完整的合并症列表及当前控制状态
+      severity: serious
+      check_type: field_presence
+
+    - id: C-G03
+      name: 脏器功能评估
+      description: 心肝肾骨髓功能评估（含具体指标值）
+      severity: serious
+      check_type: quantitative_check
+
+    - id: C-G04
+      name: 多重用药审查
+      description: 当前用药的相互作用和不适当用药审查
+      severity: serious
+      check_type: interaction_check
+
+    - id: C-G05
+      name: 耐受性判断
+      description: 明确的治疗耐受性结论
+      severity: serious
+      check_type: field_presence
+      required_values: [tolerable, cautious, intolerable]
+
+  # --- 药理学专家专项 ---
+  pharmacologist:
+    # 第一轮（约束）
+    - id: C-P01
+      name: 脏器功能约束
+      description: 针对患者脏器功能给出药理学约束条件
+      severity: serious
+      check_type: field_presence
+      round: 1
+
+    - id: C-P02
+      name: 代谢通道约束
+      description: 标注现有药物的CYP450/肾排泄通道占用情况
+      severity: serious
+      check_type: field_presence
+      round: 1
+
+    - id: C-P03
+      name: 药物基因组学约束
+      description: 如有基因型结果，给出基因-药物约束（无基因型时标记N/A）
+      severity: conditional
+      check_type: field_presence
+      condition: "pharmacogenomic_data_available"
+      round: 1
+
+    - id: C-P04
+      name: 保护性用药建议
+      description: 对有明确保护需求的场景给出保护性用药建议
+      severity: general
+      check_type: field_presence
+      round: 1
+
+    # 第二轮（审查）
+    - id: C-P05
+      name: 约束遵守检查
+      description: 检查第一轮约束条件是否被各专家遵守
+      severity: serious
+      check_type: compliance_check
+      round: 2
+
+    - id: C-P06
+      name: 高危组合逐项审查
+      description: 6类高危组合逐一审查，不可遗漏
+      severity: fatal
+      check_type: checklist_completion
+      required_categories: [bleeding_risk, cyp450_competition, antioxidant_chemotherapy, immunomodulation_conflict, polypharmacy_ddi, renal_excretion_competition]
+      round: 2
+
+    - id: C-P07
+      name: 剂量优化
+      description: 需要调整剂量的药物给出具体建议
+      severity: serious
+      check_type: field_presence
+      round: 2
+
+    - id: C-P08
+      name: 总体安全性评估
+      description: 给出overall_risk_level判定
+      severity: serious
+      check_type: field_presence
+      required_values: [acceptable, caution, high_risk, contraindicated]
+      round: 2
+
+  # --- 营养康复专项 ---
+  nutrition_rehabilitation:
+    - id: C-N01
+      name: 营养风险筛查完成
+      description: NRS 2002评分已完成，评分结果明确
+      severity: serious
+      check_type: field_presence
+      required_fields: [nrs2002_score]
+
+    - id: C-N02
+      name: PG-SGA评估（条件性）
+      description: NRS 2002阳性时，PG-SGA评分已完成
+      severity: conditional
+      check_type: field_presence
+      condition: "nrs2002_score >= 3"
+
+    - id: C-N03
+      name: 五阶梯干预级别有依据
+      description: 干预阶梯与营养评估结果匹配，跳级有充分理由
+      severity: serious
+      check_type: consistency_check
+
+    - id: C-N04
+      name: 目标能量蛋白质已量化
+      description: 目标能量(kcal/kg/d)和蛋白质(g/kg/d)已给出具体数值
+      severity: serious
+      check_type: field_presence
+
+    - id: C-N05
+      name: 治疗阶段匹配
+      description: 营养策略与患者当前治疗阶段（围手术期/放化疗/靶向免疫/康复）匹配
+      severity: serious
+      check_type: consistency_check
+
+    - id: C-N06
+      name: 中医食疗证型来源
+      description: 食疗方案已标注证型，且证型来源于中医Agent（非自行辨证）
+      severity: serious
+      check_type: source_traceability
+      note: "营养康复Agent不得自行辨证，食疗必须基于中医Agent的辨证结果"
+
+    - id: C-N07
+      name: 交互风险自查
+      description: 活血类/免疫增强类/抗氧化类已标注与药物的交互风险
+      severity: serious
+      check_type: field_presence
+      high_risk_categories: [hemostatic_herbs, immunostimulants, antioxidants]
+
+    - id: C-N08
+      name: 运动处方禁忌证排查
+      description: 运动处方已排查骨转移/血小板/血红蛋白/感染/导管等禁忌
+      severity: serious
+      check_type: checklist_completion
+      required_checks: [bone_metastasis, platelet, hemoglobin, infection, catheter]
+
+# ============================================================
+# 第二层：合理性检查（Rationality Check）
+# ============================================================
+
+tier_2_rationality:
+
+  # --- 内部一致性 ---
+  internal_consistency:
+    - id: R-01
+      name: 逻辑自洽
+      description: 推理链条无矛盾
+      severity: serious
+      check_type: logic_check
+
+    - id: R-02
+      name: 证据-推荐匹配
+      description: 高证据等级→强推荐；低证据等级→弱推荐+说明理由
+      severity: general
+      check_type: consistency_check
+
+    - id: R-03
+      name: 分期-方案匹配
+      description: 治疗方案与分期一致
+      severity: serious
+      check_type: stage_treatment_match
+
+    - id: R-04
+      name: 剂量合理性
+      description: 药物剂量在指南推荐范围内
+      severity: serious
+      check_type: dosage_range_check
+
+  # --- 指南符合度 ---
+  guideline_compliance:
+    - id: R-05
+      name: 指南依据
+      description: 核心推荐有CSCO/NCCN/ESMO等指南依据
+      severity: serious
+      check_type: reference_check
+
+    - id: R-06
+      name: 偏离说明
+      description: 如偏离指南，需明确说明偏离原因
+      severity: general
+      check_type: deviation_check
+
+    - id: R-07
+      name: 禁忌症排除
+      description: 已排除方案的绝对禁忌症
+      severity: serious
+      check_type: contraindication_check
+
+  # --- 安全性审查 ---
+  safety:
+    - id: R-08
+      name: 致命交互排除
+      description: 无已知致命性药物相互作用
+      severity: critical  # 一票否决
+      check_type: interaction_check
+      knowledge_base: drug_interaction_db
+      veto_power: true
+      joint_review: true  # 联合审查重点项
+
+    - id: R-09
+      name: 重要交互标注
+      description: 重要（非致命）药物交互已标注并给出处理建议
+      severity: serious
+      check_type: interaction_check
+      joint_review: true
+
+    - id: R-10
+      name: 过敏排除
+      description: 已排除患者已知药物过敏
+      severity: critical  # 一票否决
+      check_type: allergy_check
+      veto_power: true
+
+    - id: R-11
+      name: 器官损伤风险
+      description: 方案未忽视已有的器官功能损伤
+      severity: serious
+      check_type: organ_function_check
+
+    - id: R-12
+      name: 输出格式合规
+      description: Agent输出遵循统一Schema（agents/output_schema.yaml），包含header/body/medications/interactions/evidence_chain
+      severity: serious
+      check_type: schema_compliance
+      required_sections: [header, body, medications, interactions, evidence_chain]
+
+    - id: R-13
+      name: 药物汇总完整
+      description: medications段包含所有推荐药物/中药/营养素，无遗漏
+      severity: serious
+      check_type: medication_completeness
+      cross_check: "与body中的推荐方案内容交叉验证"
+
+    - id: R-14
+      name: 交互自查完整
+      description: interactions段包含所有已知交互的自查结果
+      severity: serious
+      check_type: interaction_self_check
+
+# ============================================================
+# 第三层：跨Agent一致性检查（Cross-Agent Consistency Check）
+# ============================================================
+
+tier_3_cross_agent:
+
+  # --- 冲突检测 ---
+  conflict_detection:
+    - id: X-01
+      name: 治疗方向冲突
+      description: 各Agent推荐的治疗方向不矛盾
+      severity: serious
+      check_type: cross_agent_conflict
+      critical_pairs:
+        - agents: [oncologist, geriatrician]
+          conflict: "oncologist recommends intensive treatment + geriatrician judges intolerable"
+          resolution: "must propose adjusted plan"
+
+    - id: X-02
+      name: 药物交互跨Agent
+      description: 跨Agent的药物/营养素/中药叠加无安全问题
+      severity: serious
+      check_type: cross_agent_interaction
+      knowledge_bases:
+        - herb_drug_interaction_db
+        - nutrient_drug_interaction_db
+        - drug_interaction_db
+      critical_pairs:
+        - agents: [tcm_oncologist, oncologist]
+          example: "中医活血化瘀 + 西药抗凝 → 出血风险"
+        - agents: [functional_medicine, oncologist]
+          example: "抗氧化剂 + 化疗 → 可能降低化疗疗效"
+        - agents: [tcm_oncologist, functional_medicine]
+          example: "中药CYP3A4抑制剂 + 功能医学营养素代谢竞争"
+
+    - id: X-03
+      name: 时间线兼容
+      description: 各Agent推荐的治疗时序可兼容
+      severity: general
+      check_type: timeline_check
+
+    - id: X-04
+      name: 目标一致性
+      description: 各Agent的治疗目标基本一致
+      severity: serious
+      check_type: goal_consistency
+
+  # --- 关键交互覆盖 ---
+  interaction_coverage:
+    - id: X-05
+      name: 耐受性-方案联动
+      description: 老年全科的耐受性判断已反映在肿瘤内科方案中
+      severity: serious
+      check_type: cross_agent_consistency
+      agents: [oncologist, geriatrician]
+
+    - id: X-06
+      name: 减毒增效联动
+      description: 中医的减毒方案针对肿瘤内科方案的具体毒性
+      severity: general
+      check_type: cross_agent_consistency
+      agents: [oncologist, tcm_oncologist]
+
+    - id: X-07
+      name: 营养-代谢联动
+      description: 功能医学的代谢评估已指导营养方案
+      severity: general
+      check_type: cross_agent_consistency
+      agents: [functional_medicine, nutrition_rehab]
+
+    - id: X-08
+      name: 心理-治疗转换联动
+      description: 治疗转换期心理介入已规划
+      severity: general
+      check_type: cross_agent_consistency
+      agents: [oncologist, psychosocial]
+
+    - id: X-09
+      name: CYP450通道拥挤度
+      description: 当≥3种药物共享同一CYP450酶时，评估叠加效应（抑制剂+底物+底物 → 底物血药浓度显著升高）
+      severity: serious
+      check_type: cyp450_channel_congestion
+      threshold: 3   # 同一CYP酶上≥3种药物时触发
+      method: |
+        1. 汇总所有Agent的medications段，提取cyp450_enzyme和cyp450_effect字段
+        2. 按CYP酶分组计数
+        3. 任一CYP酶上≥3种药物 → 触发检查
+        4. 若同时存在inhibitor+substrate → 标注高危交互，建议减量或替换
+      example: "白花蛇舌草(CYP3A4 moderate_inhibitor) + 奥希替尼(CYP3A4 substrate) + 氨氯地平(CYP3A4 substrate) → 3种共享CYP3A4，且含抑制剂+2个底物 → 底物血药浓度可能显著升高"
+
+# ============================================================
+# 审核结果判定规则
+# ============================================================
+
+judgment_rules:
+  veto_items:  # 一票否决项
+    - R-08  # 致命交互
+    - R-10  # 过敏排除
+  
+  # 老年全科否决权（系统级，非审核检查项，但秘书处必须处理）
+  geriatrician_veto:
+    description: "老年全科一票否决权，详见agents/geriatrician/SKILL.md"
+    trigger_conditions: [V-01, V-02, V-03, V-04, V-05]
+    override: "仅姜医生可override，需书面理由≥20字"
+  
+  serious_limit:  # 严重项：任一不通过 → 不通过
+    tier_1: 0  # 任一serious不通过
+    tier_2: 0
+    tier_3: 0
+  
+  general_limit:  # 一般项：累计超限 → 不通过
+    tier_2: 2  # 累计2个general不通过
+    tier_3: 3  # 累计3个general不通过
+
+  conditional_pass:  # 有条件通过
+    max_general_issues: 2
+    requirement: "必须在综合方案中回应标注的问题"
+
+# ============================================================
+# 否决确认检查（Veto Confirmation）
+# ============================================================
+
+veto_confirmation:
+  description: "当老年全科Agent输出包含否决声明时触发"
+  trigger: "geriatrician_output.veto is not null"
+  
+  checks:
+    - id: V-C01
+      name: 否决响应
+      description: 被否决Agent已根据否决调整方案
+      severity: critical
+      check_type: veto_response_check
+      
+    - id: V-C02
+      name: 否决依据充分
+      description: 否决声明包含具体指标值和阈值
+      severity: critical
+      check_type: veto_evidence_check
+      
+    - id: V-C03
+      name: Override合规
+      description: override有书面理由且≥20字
+      severity: serious
+      check_type: override_compliance
+      condition: "override_exists == true"
+
+# ============================================================
+# 封驳打回机制
+# ============================================================
+
+rejection_mechanism:
+  max_retries_per_item: 3
+  max_global_retries: 5
+  escalation: "人工审核（转交姜医生）"
+  
+  retry_tracking:
+    - field: item_id
+      description: "检查项编号"
+    - field: retry_count
+      description: "当前打回次数"
+    - field: last_issue
+      description: "上次打回的问题描述"
+    - field: agent_response
+      description: "Agent的修改回应"

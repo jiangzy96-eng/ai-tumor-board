@@ -1,0 +1,552 @@
+# AI Tumor Board 统一输出格式 Schema
+# 版本: 1.0
+# 说明: 所有专家Agent必须遵循此Schema输出，确保秘书处可程序化审核
+# 原则: 结构化数据(Machine-readable) + 人类可读解释(Human-readable) 双层输出
+
+metadata:
+  version: "1.0"
+  created: "2026-04-14"
+  principle: |
+    1. 每个Agent输出必须包含统一的顶层结构（header + body + medications + interactions + evidence_chain）
+    2. medications字段是联合药物审查的基础——所有涉及药物/中药/营养素的推荐必须在此汇总
+    3. evidence_chain字段确保推理过程可追溯
+    4. 输出格式为YAML，秘书处可程序化解析
+
+# ============================================================
+# 顶层结构（所有Agent通用）
+# ============================================================
+
+schema:
+  
+  # --- 必需头部 ---
+  header:
+    agent_id: string          # Agent标识: oncologist / tcm_oncologist / functional_medicine / geriatrician / ...
+    agent_name: string        # Agent中文名: 肿瘤内科 / 中医肿瘤 / ...
+    session_id: string        # 会诊ID
+    submission_round: integer # 提交轮次（打回重提交时递增）
+    timestamp: string         # ISO 8601时间戳
+    
+  # --- 主体内容（各Agent自定义，但必须包含以下通用子段）---
+  body:
+    # 各Agent在此填充专业内容，格式自由
+    # 但必须包含以下通用子段：
+    disease_assessment: string    # 疾病评估/证型诊断/功能评估（根据Agent角色）
+    treatment_goal: string        # 治疗目标
+    recommended_plan: string      # 推荐方案（详细内容）
+    risk_warning: string          # 风险提示
+    monitoring: string            # 监测指标/随访建议
+    
+    # Agent角色特有的字段（示例）
+    # 肿瘤内科: staging, molecular_typing, palliative_assessment
+    # 中医肿瘤: pattern_differentiation, therapeutic_principle, acupoints
+    # 功能医学: functional_dimensions, test_recommendations, nutrient_plan
+    # 老年全科: frailty_score, comorbidity_list, organ_function, tolerance_level
+    # 药理学专家(R1): organ_constraints, pathway_constraints, bleeding_constraint, pharmacogenomic_constraints, protective_recommendations, drug_selection_guidance
+    # 药理学专家(R2): constraint_compliance, high_risk_combinations, dose_optimization, overall_safety_assessment
+    # 营养康复: nutrition_assessment, nutrition_plan, dietary_advice, tcm_food_therapy, exercise_prescription
+
+  # --- 药物汇总（联合审查的核心）---
+  # 所有Agent必须将推荐的药物/中药/营养素汇总在此
+  # 这是跨Agent药物交互联合审查的数据基础
+  medications:
+    description: |
+      此字段是P0-4跨Agent药物交互联合审查的数据基础。
+      秘书处会汇总所有Agent的medications，统一进行DDI检查。
+      每个Agent只填写自己推荐的部分。
+    
+    prescribed_drugs:           # 处方药（肿瘤内科为主）
+      - name: string            # 通用名
+        brand_name: string      # 商品名（可选）
+        dosage: string          # 剂量
+        route: string           # 给药途径: oral / iv / sc / topical / ...
+        frequency: string       # 频次: qd / bid / q3w / ...
+        duration: string        # 疗程
+        indication: string      # 适应证
+        evidence_level: string  # 证据等级: I / II / III / IV
+        recommendation_strength: string  # 推荐强度: 强 / 弱 / 专家意见
+        dose_adjustment: string # 剂量调整依据（如肾功能、体表面积）
+        is_new: boolean         # 是否为本次新推荐（vs 维持原有用药）
+        
+    chinese_herbs:              # 中药（中医肿瘤为主）
+      - formula_name: string    # 方名
+        composition:            # 组成
+          - herb: string        # 药名
+            dosage: string      # 剂量
+        preparation: string     # 煎法
+        administration: string  # 服法
+        course: string          # 疗程
+        indication: string      # 适应证（减毒/增效/调本/康复）
+        evidence_level: string
+        cyp450_effect: string   # CYP450影响（标准枚举值）: none / weak_inhibitor / moderate_inhibitor / strong_inhibitor / substrate / inducer / unknown
+        cyp450_enzyme: string   # 具体CYP酶: CYP3A4 / CYP2D6 / CYP1A2 / CYP2C9 / CYP2C19 / multiple / none
+        anticoagulant_risk: string  # 抗凝/出血风险: none / low / moderate / high
+        is_new: boolean
+        
+    patent_chinese_medicine:    # 中成药
+      - name: string            # 药名
+        dosage: string
+        frequency: string
+        indication: string
+        evidence_level: string
+        cyp450_effect: string   # 同上标准枚举值
+        cyp450_enzyme: string   # 同上
+        is_new: boolean
+        
+    nutritional_supplements:    # 营养素补充（功能医学为主）
+      - name: string            # 营养素名称
+        dosage: string
+        frequency: string
+        indication: string
+        evidence_level: string
+        drug_interaction: string # 与处方药的已知交互
+        timing: string          # 服用时机: 随餐 / 空腹 / 与XX间隔2h / ...
+        is_new: boolean
+
+    existing_medications:       # 患者现有用药（由老年全科汇总）
+      - name: string
+        dosage: string
+        indication: string
+        continued: boolean      # 综合方案中是否继续使用
+
+  # --- 交互自查（各Agent自查结果）---
+  interactions:
+    description: |
+      各Agent提交方案时，必须自查本Agent推荐药物与已知信息的交互。
+      这是联合审查的第一道防线。秘书处会在此基础上做跨Agent联合审查。
+    
+    internal_checks:            # Agent内部交互自查
+      - drug_a: string
+        drug_b: string
+        interaction_type: string  # 药动学 / 药效学 / 中西药 / 营养素-药物
+        severity: string         # 无 / 低 / 中 / 高 / 致命
+        mechanism: string        # 交互机制
+        management: string       # 处理建议
+        knowledge_source: string # 依据来源
+    
+    cross_agent_concerns:       # 跨Agent交互顾虑（Agent主动标注）
+      - concern: string
+        related_agent: string
+        specific_drugs: [string]
+        suggested_resolution: string
+
+  # --- 证据链（推理可追溯）---
+  evidence_chain:
+    - step: integer            # 推理步骤序号
+      premise: string          # 前提（患者特征/检查结果/指南依据）
+      inference: string        # 推论
+      conclusion: string       # 结论
+      evidence_level: string   # 证据等级
+      source: string           # 来源（指南名+年份/文献/专家经验）
+
+  # --- 否决声明（仅老年全科使用）---
+  veto_declaration:
+    present: boolean           # 是否包含否决
+    veto_id: string            # V-01 ~ V-05
+    severity: string           # 绝对否决 / 条件性否决
+    trigger_data:              # 触发数据
+      metric: string           # 指标名
+      value: string            # 实际值
+      threshold: string        # 阈值
+    vetoed_plan: string        # 被否决的方案/药物
+    alternative: string        # 替代建议（否决不能只说"不行"）
+    override_allowed: boolean  # 是否允许override（绝对否决需二次确认）
+
+# ============================================================
+# 各Agent输出示例（最小化）
+# ============================================================
+
+examples:
+
+  oncologist:
+    header:
+      agent_id: oncologist
+      agent_name: 肿瘤内科
+      session_id: TB-20260414-001
+      submission_round: 1
+      timestamp: "2026-04-14T22:00:00+08:00"
+    body:
+      disease_assessment: "胃癌，cT3N1M0，IIIB期，HER2阴性"
+      treatment_goal: "姑息性化疗"
+      recommended_plan: |
+        一线方案：FOLFOX6（奥沙利铂+亚叶酸钙+5-FU）
+        备选方案：SOX（替吉奥+奥沙利铂）
+      risk_warning: "骨髓抑制、周围神经毒性、消化道反应"
+      monitoring: "每2周期复查CT评估疗效，每周查血常规"
+      staging: "cT3N1M0 (IIIB期)"
+      molecular_typing: "HER2阴性，EBV阴性，MSI-L"
+    medications:
+      prescribed_drugs:
+        - name: 奥沙利铂
+          dosage: "85mg/m²"
+          route: iv
+          frequency: q2w
+          duration: "6个月"
+          indication: 胃癌一线化疗
+          evidence_level: I
+          recommendation_strength: 强
+          dose_adjustment: "按BSA计算"
+          is_new: true
+        - name: 亚叶酸钙
+          dosage: "400mg/m²"
+          route: iv
+          frequency: q2w
+          duration: "6个月"
+          indication: FOLFOX6方案
+          evidence_level: I
+          recommendation_strength: 强
+          dose_adjustment: "按BSA计算"
+          is_new: true
+        - name: 氟尿嘧啶
+          dosage: "2400mg/m² civ 46h"
+          route: iv
+          frequency: q2w
+          duration: "6个月"
+          indication: FOLFOX6方案
+          evidence_level: I
+          recommendation_strength: 强
+          dose_adjustment: "按BSA计算，DPYD基因型需确认"
+          is_new: true
+      chinese_herbs: []
+      patent_chinese_medicine: []
+      nutritional_supplements: []
+      existing_medications: []
+    interactions:
+      internal_checks:
+        - drug_a: 奥沙利铂
+          drug_b: 氟尿嘧啶
+          interaction_type: 药效学
+          severity: 低
+          mechanism: 协同增效（方案设计意图）
+          management: 按方案使用
+          knowledge_source: CSCO胃癌指南2025
+      cross_agent_concerns:
+        - concern: "奥沙利铂周围神经毒性，需确认老年患者耐受性"
+          related_agent: geriatrician
+          specific_drugs: ["奥沙利铂"]
+          suggested_resolution: "请评估CFS和周围神经功能"
+    evidence_chain:
+      - step: 1
+        premise: "胃癌IIIB期，HER2阴性"
+        inference: "不适合靶向治疗，需化疗"
+        conclusion: "FOLFOX6为CSCO I级推荐"
+        evidence_level: I
+        source: "CSCO胃癌诊疗指南2025"
+
+  tcm_oncologist:
+    header:
+      agent_id: tcm_oncologist
+      agent_name: 中医肿瘤
+      session_id: TB-20260414-001
+      submission_round: 1
+      timestamp: "2026-04-14T22:00:00+08:00"
+    body:
+      disease_assessment: "脾胃虚弱，痰瘀互结"
+      treatment_goal: "减毒增效，保护脏腑功能"
+      recommended_plan: |
+        主方：香砂六君子汤加减
+        定位：化疗期间减毒（保护脾胃、预防恶心呕吐）
+      risk_warning: "活血化瘀类药物与抗凝药有交互风险"
+      monitoring: "每周评估消化道症状，化疗前后查肝肾功能"
+      pattern_differentiation: "脾胃虚弱，痰瘀互结"
+      therapeutic_principle: "健脾和胃，降逆止呕，兼以活血"
+      positioning: 减毒
+    medications:
+      prescribed_drugs: []
+      chinese_herbs:
+        - formula_name: 香砂六君子汤加减
+          composition:
+            - herb: 党参
+              dosage: "15g"
+            - herb: 白术
+              dosage: "15g"
+            - herb: 茯苓
+              dosage: "15g"
+            - herb: 陈皮
+              dosage: "10g"
+            - herb: 半夏
+              dosage: "10g"
+            - herb: 木香
+              dosage: "6g"
+            - herb: 砂仁
+              dosage: "6g"
+            - herb: 丹参
+              dosage: "15g"
+          preparation: 水煎
+          administration: 每日一剂，分两次温服
+          course: "化疗期间持续服用"
+          indication: 减毒（预防恶心呕吐、保护脾胃）
+          evidence_level: III
+          cyp450_effect: 无
+          anticoagulant_risk: 低
+          is_new: true
+      patent_chinese_medicine: []
+      nutritional_supplements: []
+      existing_medications: []
+    interactions:
+      internal_checks:
+        - drug_a: 丹参
+          drug_b: 奥沙利铂
+          interaction_type: 中西药
+          severity: 低
+          mechanism: 丹参有轻微抗血小板作用，但奥沙利铂无抗凝效应
+          management: 监测凝血功能
+          knowledge_source: 中药-西药交互数据库
+      cross_agent_concerns:
+        - concern: "丹参与奥沙利铂同用，需确认无出血风险"
+          related_agent: oncologist
+          specific_drugs: ["丹参", "奥沙利铂"]
+          suggested_resolution: "建议监测APTT"
+    evidence_chain:
+      - step: 1
+        premise: "患者接受含奥沙利铂化疗"
+        inference: "脾胃损伤、恶心呕吐为主要毒副反应"
+        conclusion: "香砂六君子汤健脾和胃、降逆止呕"
+        evidence_level: III
+        source: "中医临床诊疗指南释义·肿瘤分册"
+
+  functional_medicine:
+    header:
+      agent_id: functional_medicine
+      agent_name: 功能医学
+      session_id: TB-20260414-001
+      submission_round: 1
+      timestamp: "2026-04-14T22:00:00+08:00"
+    body:
+      disease_assessment: "代谢评估：氧化应激↑，炎症指标↑，肠道屏障功能待评估"
+      treatment_goal: "优化代谢环境，减轻治疗副作用，支持解毒通路"
+      recommended_plan: |
+        1. 检测建议：氧化应激标志物、肠道微生态、CYP2D6/DPYD基因型
+        2. 营养支持：N-乙酰半胱氨酸(NAC)、谷胱甘肽前体、益生菌
+        3. 化疗期间：避免高剂量抗氧化剂（可能保护肿瘤细胞）
+      risk_warning: "NAC等抗氧化剂在化疗期间的争议性，需与肿瘤内科确认时序"
+      monitoring: "化疗前后检测GSH/GSSG比值，每月复查肝功能"
+      functional_dimensions: [oxidative_stress, inflammation, microbiome]
+      test_recommendations:
+        - test: "GSH/GSSG比值"
+          purpose: "评估氧化还原状态"
+        - test: "肠道微生态检测"
+          purpose: "评估屏障功能和菌群组成"
+        - test: "CYP2D6/DPYD基因型"
+          purpose: "指导药物剂量调整"
+    medications:
+      prescribed_drugs: []
+      chinese_herbs: []
+      patent_chinese_medicine: []
+      nutritional_supplements:
+        - name: N-乙酰半胱氨酸(NAC)
+          dosage: "600mg"
+          frequency: bid
+          indication: 支持谷胱甘肽合成，减轻氧化应激
+          evidence_level: III
+          drug_interaction: "可能影响化疗药物氧化杀伤机制"
+          timing: "化疗间歇期服用，化疗前48h停用"
+          is_new: true
+        - name: 复合益生菌
+          dosage: "1袋"
+          frequency: qd
+          indication: 支持肠道屏障功能
+          evidence_level: III
+          drug_interaction: 无已知交互
+          timing: 空腹服用
+          is_new: true
+      existing_medications: []
+    interactions:
+      internal_checks:
+        - drug_a: NAC
+          drug_b: 氟尿嘧啶
+          interaction_type: 营养素-药物
+          severity: 中
+          mechanism: "NAC的抗氧化作用可能降低5-FU的氧化杀伤效应"
+          management: "化疗间歇期服用，化疗前48h停用"
+          knowledge_source: "功能医学概论"
+      cross_agent_concerns:
+        - concern: "NAC与化疗的时序安排，需肿瘤内科确认"
+          related_agent: oncologist
+          specific_drugs: ["NAC", "氟尿嘧啶"]
+          suggested_resolution: "确认化疗间歇期方案"
+    evidence_chain:
+      - step: 1
+        premise: "患者氧化应激指标升高"
+        inference: "GSH耗竭需补充前体"
+        conclusion: "推荐NAC支持谷胱甘肽合成"
+        evidence_level: III
+        source: "功能医学概论"
+
+  geriatrician:
+    header:
+      agent_id: geriatrician
+      agent_name: 老年全科
+      session_id: TB-20260414-001
+      submission_round: 1
+      timestamp: "2026-04-14T22:00:00+08:00"
+    body:
+      disease_assessment: "轻度衰弱，多重用药，脏器功能代偿期"
+      treatment_goal: "评估治疗耐受性，优化合并症管理"
+      recommended_plan: |
+        耐受性：⚠️ 谨慎耐受
+        建议：标准方案减量25%，加强骨髓和肾功能监测
+      risk_warning: "eGFR 55ml/min，需调整经肾排泄药物剂量"
+      monitoring: "每周查血常规+肾功能，每周期前评估耐受性"
+      frailty_score: "CFS 4（中度衰弱）"
+      organ_function:
+        heart: "LVEF 58%"
+        kidney: "eGFR 55ml/min（CKD-EPI）"
+        liver: "Child-Pugh A"
+        marrow: "ANC 2.1×10⁹/L, PLT 142×10⁹/L"
+      tolerance_level: cautious
+    medications:
+      prescribed_drugs: []
+      chinese_herbs: []
+      patent_chinese_medicine: []
+      nutritional_supplements: []
+      existing_medications:
+        - name: 氨氯地平
+          dosage: "5mg"
+          indication: 高血压
+          continued: true
+        - name: 二甲双胍
+          dosage: "500mg bid"
+          indication: 2型糖尿病
+          continued: true
+    interactions:
+      internal_checks: []
+      cross_agent_concerns:
+        - concern: "eGFR 55，奥沙利铂经肾排泄比例低但需监测"
+          related_agent: oncologist
+          specific_drugs: ["奥沙利铂"]
+          suggested_resolution: "建议标准剂量，但加强肾功能监测"
+    evidence_chain:
+      - step: 1
+        premise: "CFS 4, eGFR 55"
+        inference: "中度衰弱+轻中度肾功能不全"
+        conclusion: "谨慎耐受，建议减量25%"
+        evidence_level: III
+        source: "CSCO老年肿瘤专家共识"
+    veto_declaration:
+      present: false
+
+# ============================================================
+# 秘书处联合药物审查流程（P0-4）
+# ============================================================
+
+joint_drug_review:
+  description: |
+    跨Agent药物交互联合审查是秘书处二审的核心功能。
+    一审时各Agent自查（第一道防线），二审时秘书处联合审查（第二道防线）。
+    
+    流程：
+    1. 汇总：秘书处从所有Agent的medications字段提取完整药物清单
+    2. 去重：同一药物被多Agent推荐时合并
+    3. 分类：按药物类型分组（处方药/中药/营养素/现有用药）
+    4. 交叉检查：所有药物两两检查交互
+    5. 重点关注：预定义的高危组合
+    6. 总量评估：计算叠加后的总毒性负担
+
+  # 预定义高危组合（必须检查）
+  high_risk_combinations:
+    
+    - name: 出血风险叠加
+      triggers:
+        - agent: tcm_oncologist
+          pattern: "活血化瘀类中药（丹参/川芎/红花/桃仁/三棱/莪术）"
+        - agent: oncologist
+          pattern: "抗凝药/抗血小板药（华法林/阿司匹林/氯吡格雷）"
+      check: "抗凝风险=中药抗凝效应×西药抗凝效应"
+      severity: 致命
+      action: "R-08一票否决：除非有明确抗凝指征且INR在目标范围"
+
+    - name: CYP450代谢竞争
+      triggers:
+        - agent: tcm_oncologist
+          pattern: "CYP3A4抑制剂（黄连/黄柏/吴茱萸）或诱导剂（贯叶连翘）"
+        - agent: functional_medicine
+          pattern: "CYP450影响营养素"
+        - agent: oncologist
+          pattern: "经CYP3A4代谢药物（多西他赛/伊马替尼/索拉非尼）"
+      check: "CYP抑制/诱导是否影响化疗药血药浓度"
+      severity: 高
+      action: "标注交互，建议剂量调整或时序分离"
+
+    - name: 抗氧化剂vs化疗
+      triggers:
+        - agent: functional_medicine
+          pattern: "高剂量抗氧化剂（维生素C>2g/d, NAC, 谷胱甘肽, 维生素E>400IU）"
+        - agent: oncologist
+          pattern: "氧化杀伤机制化疗药（铂类/蒽环类/环磷酰胺）"
+      check: "抗氧化剂是否可能保护肿瘤细胞"
+      severity: 高
+      action: "标注争议，建议化疗间歇期服用+化疗前48h停用"
+
+    - name: 免疫调节冲突
+      triggers:
+        - agent: functional_medicine
+          pattern: "免疫增强剂（灵芝/云芝/β-葡聚糖/益生菌）"
+        - agent: oncologist
+          pattern: "免疫检查点抑制剂+自身免疫不良反应史"
+      check: "免疫增强是否加重irAE"
+      severity: 中
+      action: "标注风险，建议密切监测irAE"
+
+    - name: 多重用药DDI叠加
+      triggers:
+        - agent: geriatrician
+          pattern: "现有用药≥5种"
+        - agent: oncologist
+          pattern: "新增化疗/靶向药"
+        - agent: tcm_oncologist
+          pattern: "新增中药"
+        - agent: functional_medicine
+          pattern: "新增营养素"
+      check: "总DDI负担=现有DDI+新增DDI"
+      severity: 高
+      action: "如总DDI风险≥'极高'，建议药物精简"
+
+    - name: 肾排泄竞争
+      triggers:
+        - agent: geriatrician
+          pattern: "eGFR < 60"
+        - agent: oncologist
+          pattern: "经肾排泄药物（顺铂/甲氨蝶呤/培美曲塞）"
+        - agent: functional_medicine
+          pattern: "高剂量维生素C (>2g/d，草酸盐沉积风险)"
+      check: "肾功不全+经肾排泄药物=蓄积中毒风险"
+      severity: 高
+      action: "按eGFR调整剂量，或换用非肾排泄药物"
+
+  # 联合审查输出格式
+  review_output:
+    session_id: string
+    review_type: joint_drug_interaction
+    
+    total_medications:
+      prescribed_drugs_count: integer
+      chinese_herbs_count: integer
+      nutritional_supplements_count: integer
+      existing_medications_count: integer
+      total_unique: integer
+    
+    interactions_found:
+      - drug_a: string
+        drug_b: string
+        source_agent_a: string
+        source_agent_b: string
+        interaction_type: string
+        severity: string    # 低 / 中 / 高 / 致命
+        mechanism: string
+        management: string
+        review_check_id: string  # 关联的审核检查项编号（R-08/R-09/X-02/SX-01等）
+    
+    high_risk_combinations_checked:
+      - combination_name: string
+        triggered: boolean
+        details: string
+    
+    total_toxicity_assessment:
+      hematologic: string     # 低 / 中 / 高
+      hepatotoxic: string
+      nephrotoxic: string
+      cardiotoxic: string
+      neurotoxic: string
+      overall: string         # 可接受 / 边界 / 超出耐受
+    
+    verdict: string           # 通过 / 有条件通过 / 不通过
